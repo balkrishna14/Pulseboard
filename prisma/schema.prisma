@@ -1,0 +1,165 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  passwordHash String
+  name         String
+  avatarUrl    String?
+  role         String        @default("ADMIN")
+  services     Service[]
+  apiKeys      ApiKey[]
+  statusPages  StatusPage[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Service {
+  id                 String              @id @default(cuid())
+  userId             String
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name               String
+  slug               String              @unique
+  description        String?
+  url                String?
+  environment        String              @default("production") // production, staging, development
+  status             String              @default("healthy")    // healthy, degraded, down, paused
+  monitoringInterval Int                 @default(60)           // in seconds
+  latencyThreshold   Int                 @default(500)          // in ms
+  expectedStatusCode Int                 @default(200)
+  currentLatency     Float               @default(0)
+  uptimePercentage   Float               @default(100.0)
+  totalRequests      Int                 @default(0)
+  totalErrors        Int                 @default(0)
+  lastHeartbeatAt    DateTime?
+  apiKeys            ApiKey[]
+  metrics            Metric[]
+  incidents          Incident[]
+  deployments        Deployment[]
+  statusPageServices StatusPageService[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceId  String?
+  service    Service?  @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  name       String
+  keyPrefix  String    // e.g. "pb_live_a1b2..."
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  isRevoked  Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([keyHash])
+}
+
+model Metric {
+  id           String   @id @default(cuid())
+  serviceId    String
+  service      Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  responseTime Float    // in ms
+  statusCode   Int      @default(200)
+  errorRate    Float    @default(0.0)
+  requestCount Int      @default(1)
+  cpuUsage     Float?
+  memoryUsage  Float?
+  region       String   @default("us-east-1")
+  timestamp    DateTime @default(now())
+
+  @@index([serviceId, timestamp])
+  @@index([timestamp])
+}
+
+model Incident {
+  id          String          @id @default(cuid())
+  serviceId   String
+  service     Service         @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  severity    String          @default("medium") // low, medium, high, critical
+  status      String          @default("investigating") // investigating, identified, monitoring, resolved
+  triggeredBy String          @default("auto_latency") // auto_latency, auto_downtime, auto_error_rate, manual
+  startedAt   DateTime        @default(now())
+  resolvedAt  DateTime?
+  rootCause   String?
+  aiAnalysis  String?
+  events      IncidentEvent[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([serviceId])
+  @@index([status])
+}
+
+model IncidentEvent {
+  id         String   @id @default(cuid())
+  incidentId String
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  status     String   // investigating, identified, monitoring, resolved, update
+  message    String
+  createdAt  DateTime @default(now())
+
+  @@index([incidentId])
+}
+
+model Deployment {
+  id              String   @id @default(cuid())
+  serviceId       String
+  service         Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  commitHash      String
+  commitMessage   String
+  branch          String   @default("main")
+  author          String   @default("Developer")
+  environment     String   @default("production")
+  status          String   @default("success") // success, failed, in_progress
+  durationSeconds Int      @default(60)
+  deployedAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  @@index([serviceId])
+}
+
+model StatusPage {
+  id           String              @id @default(cuid())
+  userId       String
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  slug         String              @unique
+  description  String?
+  isPublic     Boolean             @default(true)
+  logoUrl      String?
+  customDomain String?
+  services     StatusPageService[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([slug])
+}
+
+model StatusPageService {
+  id           String     @id @default(cuid())
+  statusPageId String
+  statusPage   StatusPage @relation(fields: [statusPageId], references: [id], onDelete: Cascade)
+  serviceId    String
+  service      Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  displayName  String?
+  displayOrder Int        @default(0)
+
+  @@unique([statusPageId, serviceId])
+}
